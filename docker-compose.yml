@@ -1,0 +1,89 @@
+name: hotel-offer-orchestrator
+
+# Shared settings for the API and the worker. Internal service names on the default Compose network.
+x-app: &app
+  image: hotel-offer-orchestrator:local
+  init: true
+  restart: unless-stopped
+  environment:
+    LOG_LEVEL: ${LOG_LEVEL:-info}
+    REDIS_URL: redis://redis:6379
+    TEMPORAL_ADDRESS: temporal:7233
+    TEMPORAL_NAMESPACE: default
+    TEMPORAL_TASK_QUEUE: hotel-offers
+    PORT: "3000"
+    UV_THREADPOOL_SIZE: "16" # DNS (getaddrinfo) headroom while a dependency hostname fails to resolve
+    SUPPLIER_A_URL: http://api:3000/supplierA/hotels
+    SUPPLIER_B_URL: http://api:3000/supplierB/hotels
+
+services:
+  redis:
+    image: redis:8.4.8-alpine
+    # Request-scoped keys with a 1 h TTL only; no persistence needed.
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    restart: unless-stopped
+    mem_limit: 128m # measured ~9 MiB idle
+    ports:
+      - "127.0.0.1:6379:6379" # localhost-only diagnostics + real-Redis integration tests
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  temporal:
+    image: temporalio/temporal:1.10.1
+    # Assessment-oriented single-binary dev server with SQLite persistence; not production-grade.
+    command:
+      - server
+      - start-dev
+      - --ip=0.0.0.0
+      - --db-filename=/home/temporal/temporal.db
+      - --log-level=warn
+    restart: unless-stopped
+    mem_limit: 512m # measured ~76 MiB idle; history/cache growth headroom
+    volumes:
+      - temporal-data:/home/temporal # existing dir owned by the non-root image user → writable volume
+    ports:
+      - "127.0.0.1:8233:8233" # Web UI, localhost only
+    healthcheck:
+      test: ["CMD", "temporal", "operator", "cluster", "health", "--address", "127.0.0.1:7233"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  api:
+    <<: *app
+    build: .
+    command: ["node", "dist/api/server.js"]
+    mem_limit: 256m # measured ~49 MiB idle
+    ports:
+      - "${API_PORT:-3000}:3000"
+    depends_on:
+      redis:
+        condition: service_healthy
+      temporal:
+        condition: service_healthy
+    healthcheck:
+      # Liveness only: /health probes suppliers via this same API, so using it here would be recursive.
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health/live').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  worker:
+    <<: *app
+    # Reuses the image built by `api`; never pulled or rebuilt separately.
+    pull_policy: never
+    command: ["node", "dist/worker.js"]
+    mem_limit: 512m # measured ~213 MiB startup peak (webpack bundling), ~145 MiB idle
+    depends_on:
+      temporal:
+        condition: service_healthy
+      api:
+        condition: service_started
+
+volumes:
+  temporal-data:

@@ -1,0 +1,17 @@
+# Only package files, tsconfig*.json and src/ are needed by the build.
+node_modules
+dist
+coverage
+test
+postman
+.git
+.gitignore
+.dockerignore
+Dockerfile
+docker-compose.yml
+*.md
+.env
+.env.*
+*.log
+.vscode
+.idea

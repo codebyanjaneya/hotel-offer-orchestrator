@@ -1,0 +1,42 @@
+# Internal working docs — local only, never commit
+CONTEXT.md
+DECISION.md
+FLOW.md
+
+# Dependencies
+node_modules/
+
+# Build artifacts
+dist/
+build/
+*.tsbuildinfo
+
+# Test coverage
+coverage/
+
+# Environment files (keep the template)
+.env
+.env.*
+!.env.example
+
+# Secrets / credentials
+*.pem
+*.key
+*.crt
+*.p12
+secrets/
+credentials*.json
+
+# Logs and local temp
+logs/
+*.log
+npm-debug.log*
+tmp/
+.tmp/
+*.tmp
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

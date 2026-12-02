@@ -1,0 +1,1008 @@
+{
+  "info": {
+    "_postman_id": "5d1f0c1e-7a52-4f0e-9a3b-2b6f2c8e4d10",
+    "name": "Hotel Offer Orchestrator",
+    "description": "Hotel search API (Express + Temporal + Redis). Run the Docker Compose stack first, then run the whole collection in order. Set the baseUrl collection variable to target another host.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Core assignment",
+      "description": "Assignment behaviour: dedup by name, cheapest offer wins with its commission, single-supplier hotels kept, Redis filtering.",
+      "item": [
+        {
+          "name": "Delhi - overlapping supplier offers",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/hotels?city=delhi",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "hotels"
+              ],
+              "query": [
+                {
+                  "key": "city",
+                  "value": "delhi"
+                }
+              ]
+            },
+            "description": "Supplier A has 5 Delhi hotels and Supplier B has 6; 4 names overlap, so 7 unique hotels are returned."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('no X-Partial-Results header (both suppliers answered)', () => pm.response.to.not.have.header('X-Partial-Results'));",
+                  "const byName = (n) => pm.response.json().find((o) => o.name === n);",
+                  "",
+                  "pm.test('Holtin: Supplier B wins (5340 < 6000) with its 20% commission', () => pm.expect(byName('Holtin')).to.eql({ name: 'Holtin', price: 5340, supplier: 'Supplier B', commissionPct: 20 }));",
+                  "pm.test('Radison: Supplier A wins (5900 < 6200) with its 13% commission', () => pm.expect(byName('Radison')).to.eql({ name: 'Radison', price: 5900, supplier: 'Supplier A', commissionPct: 13 }));",
+                  "pm.test('Taj Palace: equal price (7500) goes to Supplier A', () => pm.expect(byName('Taj Palace').supplier).to.equal('Supplier A'));",
+                  "pm.test('\"The Oberoi\" and \"  the  OBEROI \" are one hotel; cheaper Supplier A offer wins', () => pm.expect(byName('The Oberoi')).to.eql({ name: 'The Oberoi', price: 9500, supplier: 'Supplier A', commissionPct: 11 }));",
+                  "pm.test('single-supplier hotels are included (Lemon Tree from A; Ibis, ITC Maurya from B)', () => {",
+                  "  pm.expect(byName('Lemon Tree').supplier).to.equal('Supplier A');",
+                  "  pm.expect(byName('Ibis').supplier).to.equal('Supplier B');",
+                  "  pm.expect(byName('ITC Maurya').supplier).to.equal('Supplier B');",
+                  "});",
+                  "const expected = [{\"name\": \"Ibis\", \"price\": 3500, \"supplier\": \"Supplier B\", \"commissionPct\": 6}, {\"name\": \"Lemon Tree\", \"price\": 4200, \"supplier\": \"Supplier A\", \"commissionPct\": 8}, {\"name\": \"Holtin\", \"price\": 5340, \"supplier\": \"Supplier B\", \"commissionPct\": 20}, {\"name\": \"Radison\", \"price\": 5900, \"supplier\": \"Supplier A\", \"commissionPct\": 13}, {\"name\": \"Taj Palace\", \"price\": 7500, \"supplier\": \"Supplier A\", \"commissionPct\": 12}, {\"name\": \"The Oberoi\", \"price\": 9500, \"supplier\": \"Supplier A\", \"commissionPct\": 11}, {\"name\": \"ITC Maurya\", \"price\": 11000, \"supplier\": \"Supplier B\", \"commissionPct\": 16}];",
+                  "pm.test('body equals the expected offers exactly (order, prices, suppliers, commissions)', () => pm.expect(pm.response.json()).to.eql(expected));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Assignment example - delhi, minPrice=5000, maxPrice=6000",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/hotels?city=delhi&minPrice=5000&maxPrice=6000",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "hotels"
+              ],
+              "query": [
+                {
+                  "key": "city",
+                  "value": "delhi"
+                },
+                {
+                  "key": "minPrice",
+                  "value": "5000"
+                },
+                {
+                  "key": "maxPrice",
+                  "value": "6000"
+                }
+              ]
+            },
+            "description": "The exact example from the assignment: Holtin 5340 (Supplier B, 20%) and Radison 5900 (Supplier A, 13%)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('no X-Partial-Results header (both suppliers answered)', () => pm.response.to.not.have.header('X-Partial-Results'));",
+                  "const expected = [{\"name\": \"Holtin\", \"price\": 5340, \"supplier\": \"Supplier B\", \"commissionPct\": 20}, {\"name\": \"Radison\", \"price\": 5900, \"supplier\": \"Supplier A\", \"commissionPct\": 13}];",
+                  "pm.test('body equals the expected offers exactly (order, prices, suppliers, commissions)', () => pm.expect(pm.response.json()).to.eql(expected));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Unknown city - no results",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/hotels?city=atlantis",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "hotels"
+              ],
+              "query": [
+                {
+                  "key": "city",
+                  "value": "atlantis"
+                }
+              ]
+            },
+            "description": "Both suppliers succeed with []: this is a successful empty result, not a failure."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('no X-Partial-Results header (both suppliers answered)', () => pm.response.to.not.have.header('X-Partial-Results'));",
+                  "pm.test('body is an empty array', () => pm.expect(pm.response.json()).to.eql([]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Mumbai - overlapping supplier offers",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/hotels?city=mumbai",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "hotels"
+              ],
+              "query": [
+                {
+                  "key": "city",
+                  "value": "mumbai"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('no X-Partial-Results header (both suppliers answered)', () => pm.response.to.not.have.header('X-Partial-Results'));",
+                  "const byName = (n) => pm.response.json().find((o) => o.name === n);",
+                  "pm.test('Trident: Supplier B wins (7800 < 8000) with its 12% commission', () => pm.expect(byName('Trident')).to.eql({ name: 'Trident', price: 7800, supplier: 'Supplier B', commissionPct: 12 }));",
+                  "const expected = [{\"name\": \"Sea Princess\", \"price\": 5200, \"supplier\": \"Supplier A\", \"commissionPct\": 9}, {\"name\": \"Novotel\", \"price\": 6900, \"supplier\": \"Supplier B\", \"commissionPct\": 11}, {\"name\": \"Trident\", \"price\": 7800, \"supplier\": \"Supplier B\", \"commissionPct\": 12}];",
+                  "pm.test('body equals the expected offers exactly (order, prices, suppliers, commissions)', () => pm.expect(pm.response.json()).to.eql(expected));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Price filtering",
+      "description": "Filtering runs inside Redis (ZRANGE ... BYSCORE). Bounds are inclusive; a missing bound is open.",
+      "item": [
+        {
+          "name": "Minimum only - minPrice=9500",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/hotels?city=delhi&minPrice=9500",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "hotels"
+              ],
+              "query": [
+                {
+                  "key": "city",
+                  "value": "delhi"
+                },
+                {
+                  "key": "minPrice",
+                  "value": "9500"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "const expected = [{\"name\": \"The Oberoi\", \"price\": 9500, \"supplier\": \"Supplier A\", \"commissionPct\": 11}, {\"name\": \"ITC Maurya\", \"price\": 11000, \"supplier\": \"Supplier B\", \"commissionPct\": 16}];",
+                  "pm.test('body equals the expected offers exactly (order, prices, suppliers, commissions)', () => pm.expect(pm.response.json()).to.eql(expected));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Maximum only - maxPrice=4200",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/hotels?city=delhi&maxPrice=4200",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "hotels"
+              ],
+              "query": [
+                {
+                  "key": "city",
+                  "value": "delhi"
+                },
+                {
+                  "key": "maxPrice",
+                  "value": "4200"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "const expected = [{\"name\": \"Ibis\", \"price\": 3500, \"supplier\": \"Supplier B\", \"commissionPct\": 6}, {\"name\": \"Lemon Tree\", \"price\": 4200, \"supplier\": \"Supplier A\", \"commissionPct\": 8}];",
+                  "pm.test('body equals the expected offers exactly (order, prices, suppliers, commissions)', () => pm.expect(pm.response.json()).to.eql(expected));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Inclusive boundaries - minPrice=5340, maxPrice=5900",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/hotels?city=delhi&minPrice=5340&maxPrice=5900",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "hotels"
+              ],
+              "query": [
+                {
+                  "key": "city",
+                  "value": "delhi"
+                },
+                {
+                  "key": "minPrice",
+                  "value": "5340"
+                },
+                {
+                  "key": "maxPrice",
+                  "value": "5900"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('offers priced exactly at both bounds are included', () => pm.expect(pm.response.json().map((o) => o.price)).to.eql([5340, 5900]));",
+                  "const expected = [{\"name\": \"Holtin\", \"price\": 5340, \"supplier\": \"Supplier B\", \"commissionPct\": 20}, {\"name\": \"Radison\", \"price\": 5900, \"supplier\": \"Supplier A\", \"commissionPct\": 13}];",
+                  "pm.test('body equals the expected offers exactly (order, prices, suppliers, commissions)', () => pm.expect(pm.response.json()).to.eql(expected));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "No matching prices - minPrice=6000, maxPrice=7000",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/hotels?city=delhi&minPrice=6000&maxPrice=7000",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "hotels"
+              ],
+              "query": [
+                {
+                  "key": "city",
+                  "value": "delhi"
+                },
+                {
+                  "key": "minPrice",
+                  "value": "6000"
+                },
+                {
+                  "key": "maxPrice",
+                  "value": "7000"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('no X-Partial-Results header (both suppliers answered)', () => pm.response.to.not.have.header('X-Partial-Results'));",
+                  "pm.test('body is an empty array', () => pm.expect(pm.response.json()).to.eql([]));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Supplier APIs",
+      "description": "Mock supplier endpoints served by the same API (deterministic fixtures).",
+      "item": [
+        {
+          "name": "Supplier A - delhi",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/supplierA/hotels?city=delhi",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "supplierA",
+                "hotels"
+              ],
+              "query": [
+                {
+                  "key": "city",
+                  "value": "delhi"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "",
+                  "const rows = pm.response.json();",
+                  "pm.test('returns 5 raw Delhi rows', () => pm.expect(rows).to.be.an('array').with.lengthOf(5));",
+                  "pm.test('each row has hotelId, name, price, city, commissionPct', () => rows.forEach((r) => {",
+                  "  pm.expect(r).to.have.all.keys('hotelId', 'name', 'price', 'city', 'commissionPct');",
+                  "  pm.expect(r.city.trim().toLowerCase()).to.equal('delhi');",
+                  "}));",
+                  "pm.test('Holtin is offered at 6000 with 10% commission', () => {",
+                  "  const h = rows.find((r) => r.name === 'Holtin');",
+                  "  pm.expect(h.price).to.equal(6000);",
+                  "  pm.expect(h.commissionPct).to.equal(10);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Supplier B - delhi",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/supplierB/hotels?city=delhi",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "supplierB",
+                "hotels"
+              ],
+              "query": [
+                {
+                  "key": "city",
+                  "value": "delhi"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "",
+                  "const rows = pm.response.json();",
+                  "pm.test('returns 6 raw Delhi rows', () => pm.expect(rows).to.be.an('array').with.lengthOf(6));",
+                  "pm.test('each row has hotelId, name, price, city, commissionPct', () => rows.forEach((r) => {",
+                  "  pm.expect(r).to.have.all.keys('hotelId', 'name', 'price', 'city', 'commissionPct');",
+                  "  pm.expect(r.city.trim().toLowerCase()).to.equal('delhi');",
+                  "}));",
+                  "pm.test('Holtin is offered at 5340 with 20% commission', () => {",
+                  "  const h = rows.find((r) => r.name === 'Holtin');",
+                  "  pm.expect(h.price).to.equal(5340);",
+                  "  pm.expect(h.commissionPct).to.equal(20);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Failure handling",
+      "description": "simulateFailure makes the chosen supplier return HTTP 503 for this request only. Each failed supplier is retried 3 times before it is reported, so these requests take about 1.5 s.",
+      "item": [
+        {
+          "name": "Supplier A unavailable - partial results",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/hotels?city=delhi&simulateFailure=A",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "hotels"
+              ],
+              "query": [
+                {
+                  "key": "city",
+                  "value": "delhi"
+                },
+                {
+                  "key": "simulateFailure",
+                  "value": "A"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('X-Partial-Results is \"Supplier A failed\"', () => pm.response.to.have.header('X-Partial-Results', 'Supplier A failed'));",
+                  "",
+                  "pm.test('only Supplier B offers are returned (6 hotels)', () => {",
+                  "  const offers = pm.response.json();",
+                  "  pm.expect(offers).to.have.lengthOf(6);",
+                  "  offers.forEach((o) => pm.expect(o.supplier).to.equal('Supplier B'));",
+                  "});",
+                  "pm.test('Holtin falls back to Supplier B 5340 / 20%', () => pm.expect(pm.response.json().find((o) => o.name === 'Holtin')).to.eql({ name: 'Holtin', price: 5340, supplier: 'Supplier B', commissionPct: 20 }));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Supplier B unavailable - partial results",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/hotels?city=delhi&simulateFailure=B",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "hotels"
+              ],
+              "query": [
+                {
+                  "key": "city",
+                  "value": "delhi"
+                },
+                {
+                  "key": "simulateFailure",
+                  "value": "B"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('X-Partial-Results is \"Supplier B failed\"', () => pm.response.to.have.header('X-Partial-Results', 'Supplier B failed'));",
+                  "",
+                  "pm.test('only Supplier A offers are returned (5 hotels)', () => {",
+                  "  const offers = pm.response.json();",
+                  "  pm.expect(offers).to.have.lengthOf(5);",
+                  "  offers.forEach((o) => pm.expect(o.supplier).to.equal('Supplier A'));",
+                  "});",
+                  "pm.test('Holtin falls back to Supplier A 6000 / 10%', () => pm.expect(pm.response.json().find((o) => o.name === 'Holtin')).to.eql({ name: 'Holtin', price: 6000, supplier: 'Supplier A', commissionPct: 10 }));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Supplier A unavailable, Supplier B empty - partial empty result",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/hotels?city=atlantis&simulateFailure=A",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "hotels"
+              ],
+              "query": [
+                {
+                  "key": "city",
+                  "value": "atlantis"
+                },
+                {
+                  "key": "simulateFailure",
+                  "value": "A"
+                }
+              ]
+            },
+            "description": "One supplier failing while the other succeeds with [] is a partial success (200 []), not \"all suppliers failed\"."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('X-Partial-Results is \"Supplier A failed\"', () => pm.response.to.have.header('X-Partial-Results', 'Supplier A failed'));",
+                  "pm.test('body is an empty array (one supplier succeeded with no hotels)', () => pm.expect(pm.response.json()).to.eql([]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Both suppliers unavailable - 502",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/hotels?city=delhi&simulateFailure=both",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "hotels"
+              ],
+              "query": [
+                {
+                  "key": "city",
+                  "value": "delhi"
+                },
+                {
+                  "key": "simulateFailure",
+                  "value": "both"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 502', () => pm.response.to.have.status(502));",
+                  "pm.test('error body is exactly {error: \"All suppliers failed\"}', () => pm.expect(pm.response.json()).to.eql({ error: 'All suppliers failed' }));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Recovery - normal request after failure simulation",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/hotels?city=delhi&minPrice=5000&maxPrice=6000",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "hotels"
+              ],
+              "query": [
+                {
+                  "key": "city",
+                  "value": "delhi"
+                },
+                {
+                  "key": "minPrice",
+                  "value": "5000"
+                },
+                {
+                  "key": "maxPrice",
+                  "value": "6000"
+                }
+              ]
+            },
+            "description": "Failure simulation is per request, so the next request is complete again."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('no X-Partial-Results header (both suppliers answered)', () => pm.response.to.not.have.header('X-Partial-Results'));",
+                  "const expected = [{\"name\": \"Holtin\", \"price\": 5340, \"supplier\": \"Supplier B\", \"commissionPct\": 20}, {\"name\": \"Radison\", \"price\": 5900, \"supplier\": \"Supplier A\", \"commissionPct\": 13}];",
+                  "pm.test('body equals the expected offers exactly (order, prices, suppliers, commissions)', () => pm.expect(pm.response.json()).to.eql(expected));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Validation",
+      "description": "Invalid queries are rejected with 400 before any workflow starts.",
+      "item": [
+        {
+          "name": "Missing city",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/hotels",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "hotels"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 400', () => pm.response.to.have.status(400));",
+                  "",
+                  "const body = pm.response.json();",
+                  "pm.test('error body names the invalid parameter', () => {",
+                  "  pm.expect(body.error).to.equal('Invalid query parameters');",
+                  "  pm.expect(body.details).to.be.an('array').that.is.not.empty;",
+                  "  pm.expect(body.details.map((d) => d.path)).to.include('city');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Invalid price - minPrice=abc",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/hotels?city=delhi&minPrice=abc",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "hotels"
+              ],
+              "query": [
+                {
+                  "key": "city",
+                  "value": "delhi"
+                },
+                {
+                  "key": "minPrice",
+                  "value": "abc"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 400', () => pm.response.to.have.status(400));",
+                  "",
+                  "const body = pm.response.json();",
+                  "pm.test('error body names the invalid parameter', () => {",
+                  "  pm.expect(body.error).to.equal('Invalid query parameters');",
+                  "  pm.expect(body.details).to.be.an('array').that.is.not.empty;",
+                  "  pm.expect(body.details.map((d) => d.path)).to.include('minPrice');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Minimum greater than maximum",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/hotels?city=delhi&minPrice=6000&maxPrice=5000",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "hotels"
+              ],
+              "query": [
+                {
+                  "key": "city",
+                  "value": "delhi"
+                },
+                {
+                  "key": "minPrice",
+                  "value": "6000"
+                },
+                {
+                  "key": "maxPrice",
+                  "value": "5000"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 400', () => pm.response.to.have.status(400));",
+                  "",
+                  "const body = pm.response.json();",
+                  "pm.test('error body names the invalid parameter', () => {",
+                  "  pm.expect(body.error).to.equal('Invalid query parameters');",
+                  "  pm.expect(body.details).to.be.an('array').that.is.not.empty;",
+                  "  pm.expect(body.details.map((d) => d.path)).to.include('minPrice');",
+                  "});",
+                  "pm.test('message explains the bound order', () => pm.expect(body.details.map((d) => d.message)).to.include('minPrice must be less than or equal to maxPrice'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Health",
+      "description": "",
+      "item": [
+        {
+          "name": "Health - suppliers, Redis and Temporal",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "",
+                  "const h = pm.response.json();",
+                  "pm.test('overall status is ok', () => pm.expect(h.status).to.equal('ok'));",
+                  "pm.test('both suppliers, Redis and Temporal are healthy', () => {",
+                  "  [h.suppliers.supplierA, h.suppliers.supplierB, h.redis, h.temporal].forEach((c) => {",
+                  "    pm.expect(c.ok).to.equal(true);",
+                  "    pm.expect(c.latencyMs).to.be.a('number');",
+                  "  });",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "event": [
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Collection-level checks: run after every request, before the request's own tests.",
+          "pm.test('[common] x-request-id header is present', () => pm.response.to.have.header('x-request-id'));",
+          "pm.test('[common] response is JSON without stack traces', () => {",
+          "  pm.response.to.be.json;",
+          "  pm.expect(pm.response.text()).to.not.match(/\\n\\s+at |\"stack\"/);",
+          "});",
+          "",
+          "if (pm.request.url.getPath() === '/api/hotels' && pm.response.code === 200) {",
+          "  const offers = pm.response.json();",
+          "  const q = (k) => pm.request.url.query.get(k);",
+          "  pm.test('[common] body is an array of exactly {name, price, supplier, commissionPct}', () => {",
+          "    pm.expect(offers).to.be.an('array');",
+          "    offers.forEach((o) => {",
+          "      pm.expect(Object.keys(o)).to.have.members(['name', 'price', 'supplier', 'commissionPct']);",
+          "      pm.expect(Object.keys(o)).to.have.lengthOf(4);",
+          "      pm.expect(o.name).to.be.a('string').and.not.empty;",
+          "      pm.expect(o.price).to.be.a('number').above(0);",
+          "      pm.expect(o.supplier).to.be.oneOf(['Supplier A', 'Supplier B']);",
+          "      pm.expect(o.commissionPct).to.be.a('number').within(0, 100);",
+          "    });",
+          "  });",
+          "  pm.test('[common] hotel names are unique after normalisation (deduplicated)', () => {",
+          "    const keys = offers.map((o) => o.name.trim().replace(/\\s+/g, ' ').toLowerCase());",
+          "    pm.expect(new Set(keys).size).to.equal(keys.length);",
+          "  });",
+          "  pm.test('[common] offers are sorted by price ascending', () => {",
+          "    offers.slice(1).forEach((o, i) => pm.expect(o.price).to.be.at.least(offers[i].price));",
+          "  });",
+          "  pm.test('[common] every price is within the requested inclusive range', () => {",
+          "    const min = q('minPrice') !== undefined && q('minPrice') !== null ? Number(q('minPrice')) : -Infinity;",
+          "    const max = q('maxPrice') !== undefined && q('maxPrice') !== null ? Number(q('maxPrice')) : Infinity;",
+          "    offers.forEach((o) => pm.expect(o.price).to.be.within(min, max));",
+          "  });",
+          "}"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000",
+      "type": "string"
+    }
+  ]
+}
